@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MONSOON INCLINOMETER</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Minimal top HUD during active play -->
+    <header id="hud" class="hidden" aria-live="polite">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="label">SCORE</span>
+          <span id="scoreVal" class="value">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="label">MULT</span>
+          <span id="multVal" class="value accent">1.0×</span>
+        </div>
+        <div class="hud-pill">
+          <span class="label">TILT</span>
+          <span id="tiltVal" class="value">0.0°</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="phase-badge" id="phaseVal">PHASE 1 · DRIZZLE</div>
+        <div class="bar-wrap" title="Soil Pore Water Pressure">
+          <span class="bar-label">PORE PRESSURE</span>
+          <div class="bar-track">
+            <div id="pressureBar" class="bar-fill"></div>
+          </div>
+          <span id="pressureVal" class="bar-num">18%</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="hud-pill">
+          <span class="label">BEST</span>
+          <span id="bestVal" class="value">0</span>
+        </div>
+        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Audio" aria-label="Toggle Audio">🔊</button>
+        <button id="pauseBtn" class="icon-btn" type="button" title="Pause (P)" aria-label="Pause">⏸</button>
+      </div>
+    </header>
+
+    <!-- Touch / mouse action bar -->
+    <div id="controls" class="hidden">
+      <button id="leftBtn" class="ctrl-btn" type="button">◀ BRACE LEFT</button>
+      <button id="drainBtn" class="ctrl-btn drain-btn" type="button">
+        <span>⬇ DRAIN PUMP</span>
+        <span id="drainCd" class="cd-tag">READY</span>
+      </button>
+      <button id="rightBtn" class="ctrl-btn" type="button">BRACE RIGHT ▶</button>
+    </div>
+
+    <!-- Title Screen Overlay -->
+    <section id="titleScreen" class="overlay">
+      <div class="card">
+        <div class="eyebrow">GEOTECHNICAL STATION 04</div>
+        <h1>MONSOON<br /><span>INCLINOMETER</span></h1>
+        <p class="subtitle">
+          Balance the hillside against monsoon gusts and rising pore water pressure.
+          Keep the brass needle inside the green calibration band to score.
+        </p>
+        <div class="legend">
+          <div><kbd>A</kbd> / <kbd>←</kbd> &amp; <kbd>D</kbd> / <kbd>→</kbd> Counter-brace</div>
+          <div><kbd>SPACE</kbd> Drain pump</div>
+          <div><kbd>P</kbd> Pause</div>
+        </div>
+        <button id="startBtn" class="primary-btn" type="button">START SHIFT</button>
+        <div class="best-line">Best shift score: <strong id="titleBest">0</strong></div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="pauseScreen" class="overlay hidden">
+      <div class="card compact">
+        <h2>SHIFT PAUSED</h2>
+        <div class="btn-row">
+          <button id="resumeBtn" class="primary-btn" type="button">RESUME</button>
+          <button id="restartFromPauseBtn" class="secondary-btn" type="button">RESTART</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameOverScreen" class="overlay hidden">
+      <div class="card compact">
+        <div class="eyebrow warn">SLOPE FAILURE</div>
+        <h2 id="failReason">LANDSLIDE TRIGGERED</h2>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="label">SCORE</span>
+            <span id="finalScore" class="stat-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">BEST</span>
+            <span id="finalBest" class="stat-val accent">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">MAX PHASE</span>
+            <span id="finalPhase" class="stat-val">1</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">TIME</span>
+            <span id="finalTime" class="stat-val">0s</span>
+          </div>
+        </div>
+        <button id="retryBtn" class="primary-btn" type="button">NEW SHIFT</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

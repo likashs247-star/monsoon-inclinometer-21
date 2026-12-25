@@ -1,0 +1,766 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // UI elements
+  const hud = document.getElementById("hud");
+  const controls = document.getElementById("controls");
+  const titleScreen = document.getElementById("titleScreen");
+  const pauseScreen = document.getElementById("pauseScreen");
+  const gameOverScreen = document.getElementById("gameOverScreen");
+
+  const scoreVal = document.getElementById("scoreVal");
+  const multVal = document.getElementById("multVal");
+  const tiltVal = document.getElementById("tiltVal");
+  const phaseVal = document.getElementById("phaseVal");
+  const pressureBar = document.getElementById("pressureBar");
+  const pressureVal = document.getElementById("pressureVal");
+  const bestVal = document.getElementById("bestVal");
+  const titleBest = document.getElementById("titleBest");
+
+  const muteBtn = document.getElementById("muteBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const startBtn = document.getElementById("startBtn");
+  const resumeBtn = document.getElementById("resumeBtn");
+  const restartFromPauseBtn = document.getElementById("restartFromPauseBtn");
+  const retryBtn = document.getElementById("retryBtn");
+
+  const leftBtn = document.getElementById("leftBtn");
+  const rightBtn = document.getElementById("rightBtn");
+  const drainBtn = document.getElementById("drainBtn");
+  const drainCd = document.getElementById("drainCd");
+
+  const failReasonEl = document.getElementById("failReason");
+  const finalScoreEl = document.getElementById("finalScore");
+  const finalBestEl = document.getElementById("finalBest");
+  const finalPhaseEl = document.getElementById("finalPhase");
+  const finalTimeEl = document.getElementById("finalTime");
+
+  const STORAGE_KEY = "monsoon_inclinometer_best_v1";
+  let bestScore = Number(localStorage.getItem(STORAGE_KEY) || 0);
+  titleBest.textContent = bestScore.toLocaleString();
+  bestVal.textContent = bestScore.toLocaleString();
+
+  // Viewport sizing
+  let width = 1280;
+  let height = 720;
+  let dpr = 1;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Procedural Web Audio (monsoon rain bed + pump hiss + thunder + alarm)
+  let audioCtx = null;
+  let rainGain = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = new AC();
+
+    // Soft filtered noise for rain
+    const bufferSize = audioCtx.sampleRate * 2;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * 0.45;
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 1100;
+    filter.Q.value = 0.7;
+
+    rainGain = audioCtx.createGain();
+    rainGain.gain.value = muted ? 0 : 0.04;
+
+    noise.connect(filter);
+    filter.connect(rainGain);
+    rainGain.connect(audioCtx.destination);
+    noise.start();
+  }
+
+  function playTone(freq, duration, type = "triangle", volume = 0.08) {
+    if (muted || !audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.55, audioCtx.currentTime + duration);
+    gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    muteBtn.textContent = muted ? "🔇" : "🔊";
+    if (rainGain && audioCtx) {
+      rainGain.gain.setTargetAtTime(muted ? 0 : 0.05, audioCtx.currentTime, 0.08);
+    }
+  }
+  muteBtn.addEventListener("click", () => {
+    ensureAudio();
+    toggleMute();
+  });
+
+  // Monsoon phases
+  const PHASES = [
+    { name: "DRIZZLE", rainRate: 140, windBase: 8, gustAmp: 9, satRate: 2.8, bandHalf: 9.5 },
+    { name: "STEADY RAIN", rainRate: 220, windBase: 14, gustAmp: 15, satRate: 4.1, bandHalf: 8.5 },
+    { name: "CROSSWIND SQUALL", rainRate: 300, windBase: 22, gustAmp: 22, satRate: 5.2, bandHalf: 7.5 },
+    { name: "CLOUDBURST", rainRate: 380, windBase: 28, gustAmp: 28, satRate: 6.4, bandHalf: 6.8 },
+    { name: "EYE OF STORM", rainRate: 180, windBase: 18, gustAmp: 34, satRate: 3.6, bandHalf: 7.2 },
+    { name: "SUPER TYPHOON", rainRate: 460, windBase: 36, gustAmp: 38, satRate: 7.6, bandHalf: 6.0 }
+  ];
+
+  // Game state
+  let state = "title"; // "title" | "playing" | "paused" | "gameover"
+  let timeElapsed = 0;
+  let score = 0;
+  let multiplier = 1.0;
+  let phaseIndex = 0;
+  let maxPhaseReached = 1;
+
+  // Inclinometer physics (degrees)
+  let tilt = 0; // -45 to +45
+  let tiltVel = 0;
+  let targetCenter = 0; // drifts slowly
+  let bandHalf = 9.5;
+  let pressure = 18; // 0 to 100
+  let highPressureTimer = 0;
+  let drainCooldown = 0;
+  const DRAIN_MAX_CD = 4.2;
+
+  // Storm state
+  let wind = 0;
+  let gustPhase = 0;
+  let lightningAlpha = 0;
+  let nextLightning = 5;
+  let screenShake = 0;
+  let drainPulse = 0;
+  let alarmTimer = 0;
+
+  // Input state
+  const input = { left: false, right: false };
+
+  // Particles
+  const raindrops = [];
+  const splashes = [];
+  const debris = [];
+
+  function initRain() {
+    raindrops.length = 0;
+    for (let i = 0; i < 420; i++) {
+      raindrops.push({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        len: 12 + Math.random() * 18,
+        speed: 520 + Math.random() * 340,
+        alpha: 0.18 + Math.random() * 0.42
+      });
+    }
+  }
+  initRain();
+
+  function resetGame() {
+    timeElapsed = 0;
+    score = 0;
+    multiplier = 1.0;
+    phaseIndex = 0;
+    maxPhaseReached = 1;
+    tilt = (Math.random() - 0.5) * 4;
+    tiltVel = 0;
+    targetCenter = 0;
+    bandHalf = PHASES[0].bandHalf;
+    pressure = 18;
+    highPressureTimer = 0;
+    drainCooldown = 0;
+    wind = 0;
+    gustPhase = 0;
+    lightningAlpha = 0;
+    nextLightning = 4 + Math.random() * 5;
+    screenShake = 0;
+    drainPulse = 0;
+    alarmTimer = 0;
+    splashes.length = 0;
+    debris.length = 0;
+    input.left = false;
+    input.right = false;
+    updateHUD();
+  }
+
+  function startGame() {
+    ensureAudio();
+    resetGame();
+    state = "playing";
+    titleScreen.classList.add("hidden");
+    pauseScreen.classList.add("hidden");
+    gameOverScreen.classList.add("hidden");
+    hud.classList.remove("hidden");
+    controls.classList.remove("hidden");
+    if (rainGain && audioCtx && !muted) {
+      rainGain.gain.setTargetAtTime(0.06, audioCtx.currentTime, 0.25);
+    }
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      pauseScreen.classList.remove("hidden");
+      if (rainGain && audioCtx) rainGain.gain.setTargetAtTime(0.015, audioCtx.currentTime, 0.15);
+    } else if (state === "paused") {
+      state = "playing";
+      pauseScreen.classList.add("hidden");
+      if (rainGain && audioCtx && !muted) rainGain.gain.setTargetAtTime(0.06, audioCtx.currentTime, 0.15);
+    }
+  }
+
+  function triggerGameOver(reason) {
+    state = "gameover";
+    screenShake = 16;
+    playTone(95, 0.65, "sawtooth", 0.14);
+
+    // Spawn landslide debris
+    const cx = width * 0.5;
+    const cy = height * 0.68;
+    for (let i = 0; i < 48; i++) {
+      debris.push({
+        x: cx + (Math.random() - 0.5) * width * 0.5,
+        y: cy + (Math.random() - 0.5) * 40,
+        vx: (Math.random() - 0.5) * 260 + (tilt > 0 ? 120 : -120),
+        vy: -80 - Math.random() * 190,
+        r: 3 + Math.random() * 7,
+        color: i % 2 === 0 ? "#4f3e31" : "#6b5542"
+      });
+    }
+
+    const finalScore = Math.floor(score);
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+    }
+    bestVal.textContent = bestScore.toLocaleString();
+    titleBest.textContent = bestScore.toLocaleString();
+
+    failReasonEl.textContent = reason;
+    finalScoreEl.textContent = finalScore.toLocaleString();
+    finalBestEl.textContent = bestScore.toLocaleString();
+    finalPhaseEl.textContent = String(maxPhaseReached);
+    finalTimeEl.textContent = `${Math.floor(timeElapsed)}s`;
+
+    hud.classList.add("hidden");
+    controls.classList.add("hidden");
+    gameOverScreen.classList.remove("hidden");
+    if (rainGain && audioCtx) rainGain.gain.setTargetAtTime(0.02, audioCtx.currentTime, 0.3);
+  }
+
+  function activateDrain() {
+    if (state !== "playing" || drainCooldown > 0) return;
+    ensureAudio();
+    pressure = Math.max(0, pressure - 28);
+    drainCooldown = DRAIN_MAX_CD;
+    drainPulse = 1.0;
+    highPressureTimer = 0;
+    // Slight stabilizing impulse
+    tiltVel -= Math.sign(tilt) * 4.5;
+    playTone(320, 0.28, "sine", 0.09);
+  }
+
+  // Event listeners
+  startBtn.addEventListener("click", startGame);
+  retryBtn.addEventListener("click", startGame);
+  restartFromPauseBtn.addEventListener("click", startGame);
+  resumeBtn.addEventListener("click", togglePause);
+  pauseBtn.addEventListener("click", togglePause);
+  drainBtn.addEventListener("click", activateDrain);
+
+  function bindHoldButton(btn, key) {
+    const on = (e) => {
+      e.preventDefault();
+      input[key] = true;
+      btn.classList.add("active");
+    };
+    const off = () => {
+      input[key] = false;
+      btn.classList.remove("active");
+    };
+    btn.addEventListener("pointerdown", on);
+    window.addEventListener("pointerup", off);
+    btn.addEventListener("pointercancel", off);
+    btn.addEventListener("pointerleave", off);
+  }
+  bindHoldButton(leftBtn, "left");
+  bindHoldButton(rightBtn, "right");
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      input.left = true;
+      leftBtn.classList.add("active");
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      input.right = true;
+      rightBtn.classList.add("active");
+    } else if (e.code === "Space") {
+      e.preventDefault();
+      if (state === "title") startGame();
+      else if (state === "gameover") startGame();
+      else activateDrain();
+    } else if (e.code === "KeyP") {
+      if (state === "playing" || state === "paused") togglePause();
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      input.left = false;
+      leftBtn.classList.remove("active");
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      input.right = false;
+      rightBtn.classList.remove("active");
+    }
+  });
+
+  function updateHUD() {
+    const p = PHASES[phaseIndex];
+    scoreVal.textContent = Math.floor(score).toLocaleString();
+    multVal.textContent = `${multiplier.toFixed(1)}×`;
+    tiltVal.textContent = `${tilt >= 0 ? "+" : ""}${tilt.toFixed(1)}°`;
+    phaseVal.textContent = `PHASE ${phaseIndex + 1} · ${p.name}`;
+    pressureBar.style.width = `${Math.min(100, Math.max(0, pressure))}%`;
+    pressureVal.textContent = `${Math.round(pressure)}%`;
+
+    if (drainCooldown <= 0) {
+      drainBtn.classList.add("ready");
+      drainBtn.classList.remove("cooling");
+      drainCd.textContent = "READY";
+    } else {
+      drainBtn.classList.remove("ready");
+      drainBtn.classList.add("cooling");
+      drainCd.textContent = `${drainCooldown.toFixed(1)}s`;
+    }
+  }
+
+  function stepSimulation(dt) {
+    // Rain & lightning animate even on title screen for atmosphere
+    const p = PHASES[phaseIndex];
+    gustPhase += dt * (0.7 + phaseIndex * 0.14);
+    const ambientWind = Math.sin(gustPhase) * (p.windBase * 0.7) + Math.sin(gustPhase * 2.3) * (p.gustAmp * 0.55);
+    wind += (ambientWind - wind) * Math.min(1, dt * 2.2);
+
+    // Lightning
+    nextLightning -= dt;
+    if (nextLightning <= 0) {
+      lightningAlpha = 0.55 + Math.random() * 0.3;
+      nextLightning = (state === "playing" ? 4.5 : 8) + Math.random() * 6;
+      if (state === "playing" && !muted) playTone(68, 0.45, "triangle", 0.08);
+    }
+    lightningAlpha = Math.max(0, lightningAlpha - dt * 2.4);
+    screenShake = Math.max(0, screenShake - dt * 28);
+    drainPulse = Math.max(0, drainPulse - dt * 2.4);
+
+    // Update rain particles
+    const activeCount = Math.min(raindrops.length, p.rainRate);
+    for (let i = 0; i < activeCount; i++) {
+      const r = raindrops[i];
+      r.x += (wind * 5.2) * dt;
+      r.y += r.speed * dt;
+      if (r.y > height) {
+        if (Math.random() < 0.25 && splashes.length < 70) {
+          splashes.push({ x: r.x, y: height - 10 - Math.random() * 6, life: 0.22 });
+        }
+        r.y = -20 - Math.random() * 60;
+        r.x = Math.random() * (width + 260) - 130;
+      }
+      if (r.x > width + 140) r.x -= width + 260;
+      if (r.x < -140) r.x += width + 260;
+    }
+
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      splashes[i].life -= dt;
+      if (splashes[i].life <= 0) splashes.splice(i, 1);
+    }
+
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const d = debris[i];
+      d.vy += 460 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.y > height + 40) debris.splice(i, 1);
+    }
+
+    if (state !== "playing") return;
+
+    timeElapsed += dt;
+    phaseIndex = Math.min(PHASES.length - 1, Math.floor(timeElapsed / 18));
+    maxPhaseReached = Math.max(maxPhaseReached, phaseIndex + 1);
+    bandHalf = p.bandHalf;
+
+    // Slowly drift green calibration band
+    targetCenter = Math.sin(timeElapsed * 0.32) * (10 + phaseIndex * 1.8) + Math.sin(timeElapsed * 0.13) * 6;
+
+    // Pore water pressure rises with rainfall
+    pressure = Math.min(100, pressure + p.satRate * dt);
+    if (drainCooldown > 0) drainCooldown = Math.max(0, drainCooldown - dt);
+
+    // Slope physics
+    const satFactor = 0.65 + (pressure / 100) * 1.45;
+    const windTorque = wind * 0.58 * satFactor;
+    const instability = tilt * (0.38 + (pressure / 100) * 0.52); // soil slips faster when saturated
+    const playerTorque = (input.right ? 1 : 0) * 44 - (input.left ? 1 : 0) * 44;
+
+    tiltVel += (windTorque + instability + playerTorque) * dt;
+    // Damping
+    tiltVel *= Math.pow(0.24, dt);
+    tilt += tiltVel * dt;
+
+    // Danger checks
+    const absTilt = Math.abs(tilt);
+    if (absTilt > 28) {
+      alarmTimer -= dt;
+      if (alarmTimer <= 0) {
+        playTone(540, 0.09, "square", 0.035);
+        alarmTimer = 0.48;
+      }
+      screenShake = Math.max(screenShake, (absTilt - 28) * 0.25);
+    }
+
+    if (absTilt >= 42) {
+      triggerGameOver("LANDSLIDE TRIGGERED");
+      return;
+    }
+
+    if (pressure >= 99.5) {
+      highPressureTimer += dt;
+      screenShake = Math.max(screenShake, 3);
+      if (highPressureTimer >= 2.6) {
+        triggerGameOver("LIQUEFACTION COLLAPSE");
+        return;
+      }
+    } else {
+      highPressureTimer = Math.max(0, highPressureTimer - dt * 1.5);
+    }
+
+    // Scoring inside green calibration band
+    const distFromBand = Math.abs(tilt - targetCenter);
+    if (distFromBand <= bandHalf) {
+      multiplier = Math.min(5.0, multiplier + dt * 0.28);
+      score += (26 + phaseIndex * 8) * multiplier * dt;
+    } else {
+      multiplier = Math.max(1.0, multiplier - dt * 0.45);
+      score += 4 * dt;
+    }
+
+    updateHUD();
+  }
+
+  function drawScene() {
+    ctx.save();
+    if (screenShake > 0.2) {
+      const sx = (Math.random() - 0.5) * screenShake;
+      const sy = (Math.random() - 0.5) * screenShake;
+      ctx.translate(sx, sy);
+    }
+
+    // Sky gradient (stormy teal-slate)
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, "#07111a");
+    sky.addColorStop(0.55, "#102534");
+    sky.addColorStop(1, "#183344");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+
+    // Distant storm clouds
+    ctx.fillStyle = "rgba(7, 15, 22, 0.45)";
+    for (let i = 0; i < 6; i++) {
+      const cx = ((i * 290 + timeElapsed * (12 + wind * 0.4)) % (width + 400)) - 200;
+      const cy = 60 + (i % 3) * 34;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 170 + (i % 2) * 50, 44, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Lightning flash overlay
+    if (lightningAlpha > 0.01) {
+      ctx.fillStyle = `rgba(215, 240, 255, ${lightningAlpha * 0.28})`;
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Background mountain ridge
+    ctx.fillStyle = "#0d1f2b";
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.7);
+    ctx.lineTo(width * 0.22, height * 0.46);
+    ctx.lineTo(width * 0.45, height * 0.6);
+    ctx.lineTo(width * 0.72, height * 0.42);
+    ctx.lineTo(width, height * 0.62);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tilted hillside cutaway centered at bottom-middle
+    const pivotX = width * 0.5;
+    const pivotY = height * 0.86;
+    const tiltRad = (tilt * Math.PI) / 180;
+
+    ctx.save();
+    ctx.translate(pivotX, pivotY);
+    ctx.rotate(tiltRad * 0.28);
+
+    // Saturation water tint inside soil
+    const satRatio = pressure / 100;
+    const soilTop = "#3a4c3b";
+    const soilMid = satRatio > 0.65 ? "#2e3d47" : "#4f3e31";
+    const bedrock = "#26313a";
+
+    // Bedrock layer
+    ctx.fillStyle = bedrock;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.7, 200);
+    ctx.lineTo(-width * 0.7, -height * 0.08);
+    ctx.lineTo(width * 0.7, -height * 0.14);
+    ctx.lineTo(width * 0.7, 200);
+    ctx.closePath();
+    ctx.fill();
+
+    // Saturated soil layer
+    ctx.fillStyle = soilMid;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.7, -height * 0.04);
+    ctx.quadraticCurveTo(0, -height * 0.26, width * 0.7, -height * 0.09);
+    ctx.lineTo(width * 0.7, height * 0.02);
+    ctx.lineTo(-width * 0.7, height * 0.02);
+    ctx.closePath();
+    ctx.fill();
+
+    // Pore water sheen rising inside the soil
+    if (satRatio > 0.05) {
+      ctx.fillStyle = `rgba(58, 175, 215, ${0.08 + satRatio * 0.22})`;
+      ctx.fillRect(-width * 0.7, -height * 0.04 - satRatio * 48, width * 1.4, satRatio * 80 + 40);
+    }
+
+    // Surface grass crust
+    ctx.fillStyle = soilTop;
+    ctx.beginPath();
+    ctx.moveTo(-width * 0.7, -height * 0.04);
+    ctx.quadraticCurveTo(0, -height * 0.26, width * 0.7, -height * 0.09);
+    ctx.lineTo(width * 0.7, -height * 0.06);
+    ctx.quadraticCurveTo(0, -height * 0.225, -width * 0.7, -height * 0.01);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inclinometer borehole casing in center
+    ctx.fillStyle = "#192630";
+    ctx.fillRect(-7, -height * 0.22, 14, height * 0.28);
+    ctx.strokeStyle = drainPulse > 0 ? "#3cd093" : "#d9b166";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-7, -height * 0.22, 14, height * 0.28);
+
+    // Borehole depth sensor dots
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = pressure > 75 ? "#ef5b5b" : "#3cd093";
+      ctx.beginPath();
+      ctx.arc(0, -height * 0.17 + i * 28, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Weather station mast
+    ctx.strokeStyle = "#cbd9e2";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -height * 0.22);
+    ctx.lineTo(0, -height * 0.3);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Central Brass Inclinometer Dial
+    drawInclinometerDial(width * 0.5, height * 0.44, Math.min(width, height) * 0.25);
+
+    // Drain pulse ring
+    if (drainPulse > 0.02) {
+      ctx.strokeStyle = `rgba(60, 208, 147, ${drainPulse * 0.7})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(width * 0.5, height * 0.44, (1.15 - drainPulse * 0.4) * Math.min(width, height) * 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Rain foreground
+    const p = PHASES[phaseIndex];
+    const activeCount = Math.min(raindrops.length, p.rainRate);
+    ctx.lineCap = "round";
+    for (let i = 0; i < activeCount; i++) {
+      const r = raindrops[i];
+      ctx.strokeStyle = `rgba(182, 224, 244, ${r.alpha})`;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(r.x, r.y);
+      ctx.lineTo(r.x + wind * 0.18, r.y + r.len);
+      ctx.stroke();
+    }
+
+    // Rain splashes
+    ctx.strokeStyle = "rgba(182, 224, 244, 0.38)";
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < splashes.length; i++) {
+      const s = splashes[i];
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, (0.24 - s.life) * 28, Math.PI, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Debris on game over
+    for (let i = 0; i < debris.length; i++) {
+      const d = debris[i];
+      ctx.fillStyle = d.color;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawInclinometerDial(cx, cy, radius) {
+    // Outer brass bezel
+    const bezel = ctx.createRadialGradient(cx, cy - radius * 0.3, radius * 0.1, cx, cy, radius * 1.12);
+    bezel.addColorStop(0, "#233645");
+    bezel.addColorStop(0.84, "#101e29");
+    bezel.addColorStop(0.92, "#b88e47");
+    bezel.addColorStop(0.97, "#f0cf89");
+    bezel.addColorStop(1, "#7c5c26");
+
+    ctx.fillStyle = bezel;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 1.06, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner dial face
+    ctx.fillStyle = "rgba(10, 20, 29, 0.94)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.92, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arc mapping: -45°..+45° mapped to top semicircle
+    const degToArc = (deg) => -Math.PI / 2 + (deg * 1.42 * Math.PI) / 180;
+
+    // Danger zone arcs
+    ctx.lineWidth = Math.max(8, radius * 0.085);
+    ctx.lineCap = "butt";
+
+    ctx.strokeStyle = "rgba(239, 91, 91, 0.55)";
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.78, degToArc(-45), degToArc(-28));
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.78, degToArc(28), degToArc(45));
+    ctx.stroke();
+
+    // Green calibration band (moving safe zone)
+    ctx.strokeStyle = "rgba(60, 208, 147, 0.78)";
+    ctx.lineWidth = Math.max(10, radius * 0.1);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.78, degToArc(targetCenter - bandHalf), degToArc(targetCenter + bandHalf));
+    ctx.stroke();
+
+    // Tick marks
+    for (let deg = -45; deg <= 45; deg += 5) {
+      const ang = degToArc(deg);
+      const isMajor = deg % 15 === 0;
+      const r1 = radius * (isMajor ? 0.63 : 0.71);
+      const r2 = radius * 0.85;
+      ctx.strokeStyle = Math.abs(deg) >= 30 ? "#ef5b5b" : isMajor ? "#e8f1f5" : "rgba(232,241,245,0.45)";
+      ctx.lineWidth = isMajor ? 2.2 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1);
+      ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2);
+      ctx.stroke();
+    }
+
+    // Wind arrow indicator at top
+    const windRatio = Math.max(-1, Math.min(1, wind / 45));
+    ctx.fillStyle = "rgba(180, 224, 245, 0.8)";
+    ctx.font = `700 ${Math.max(11, radius * 0.09)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = "center";
+    const arrow = windRatio > 0.12 ? "WIND →" : windRatio < -0.12 ? "← WIND" : "WIND ·";
+    ctx.fillText(arrow, cx, cy - radius * 0.34);
+
+    // Digital readout inside lower dial
+    ctx.fillStyle = Math.abs(tilt) >= 28 ? "#ef5b5b" : Math.abs(tilt - targetCenter) <= bandHalf ? "#3cd093" : "#f2cf88";
+    ctx.font = `800 ${Math.max(18, radius * 0.19)}px ui-monospace, Consolas, monospace`;
+    ctx.fillText(`${tilt >= 0 ? "+" : ""}${tilt.toFixed(1)}°`, cx, cy + radius * 0.42);
+
+    ctx.fillStyle = "#8ea7b5";
+    ctx.font = `600 ${Math.max(9, radius * 0.07)}px sans-serif`;
+    ctx.fillText("INCLINATION", cx, cy + radius * 0.56);
+
+    // Needle
+    const needleAng = degToArc(Math.max(-45, Math.min(45, tilt)));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(needleAng);
+
+    // Needle shadow
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.beginPath();
+    ctx.moveTo(-12, 5);
+    ctx.lineTo(radius * 0.8, 3);
+    ctx.lineTo(-12, -1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Brass/crimson needle
+    ctx.fillStyle = Math.abs(tilt) >= 28 ? "#ef5b5b" : "#f2cf88";
+    ctx.beginPath();
+    ctx.moveTo(-16, 4.5);
+    ctx.lineTo(radius * 0.82, 0);
+    ctx.lineTo(-16, -4.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+
+    // Center cap
+    ctx.fillStyle = "#d9b166";
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(8, radius * 0.075), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#162632";
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(3.5, radius * 0.032), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+
+    stepSimulation(dt);
+    drawScene();
+
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
