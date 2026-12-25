@@ -161,20 +161,23 @@
   let alarmTimer = 0;
 
   // Input state
-  const input = { left: false, right: false, jump: false };
+  const input = { left: false, right: false, jump: false, mouseDown: false, mouseX: null };
 
   // Terrace operator character state (local coordinates relative to borehole pivot)
   const player = {
     x: -46,
     y: 0, // 0 = standing on terrace deck, negative = jumping upward
+    vx: 0,
     vy: 0,
     facing: 1,
     grounded: true
   };
   const PLAYER_MIN_X = -150;
   const PLAYER_MAX_X = 110;
-  const PLAYER_SPEED = 145;
-  const JUMP_VEL = -230;
+  const PLAYER_SPEED = 165;
+  const PLAYER_ACCEL = 1100;
+  const PLAYER_FRICTION = 9.5;
+  const JUMP_VEL = -235;
   const GRAVITY = 680;
   let interactPrompt = "";
   let interactFlash = 0;
@@ -223,8 +226,11 @@
     input.left = false;
     input.right = false;
     input.jump = false;
+    input.mouseDown = false;
+    input.mouseX = null;
     player.x = -46;
     player.y = 0;
+    player.vx = 0;
     player.vy = 0;
     player.facing = 1;
     player.grounded = true;
@@ -379,6 +385,42 @@
     }
   });
 
+  // Mouse / pointer controls on canvas for smooth steering & interaction
+  canvas.addEventListener("pointermove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    input.mouseX = e.clientX - rect.left;
+  });
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state !== "playing") return;
+    const rect = canvas.getBoundingClientRect();
+    input.mouseX = e.clientX - rect.left;
+    if (e.button === 2) {
+      if (player.grounded) {
+        player.vy = JUMP_VEL;
+        player.grounded = false;
+        playTone(260, 0.09, "sine", 0.05);
+      }
+      return;
+    }
+    input.mouseDown = true;
+    // Quick-click near center borehole/sluice to trigger interaction
+    const relX = input.mouseX - width * 0.5;
+    if (Math.abs(relX - (-18)) < 42 || Math.abs(relX - 12) < 36) {
+      interactWithObject();
+    }
+  });
+  window.addEventListener("pointerup", () => {
+    input.mouseDown = false;
+  });
+  canvas.addEventListener("dblclick", () => {
+    if (state === "playing" && player.grounded) {
+      player.vy = JUMP_VEL;
+      player.grounded = false;
+      playTone(260, 0.09, "sine", 0.05);
+    }
+  });
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
   window.addEventListener("keyup", (e) => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") {
       input.left = false;
@@ -459,12 +501,32 @@
 
     if (state !== "playing") return;
 
-    // Update terrace operator movement & jump
-    const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    if (moveDir !== 0) {
-      player.x += moveDir * PLAYER_SPEED * dt;
-      player.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, player.x));
-      player.facing = moveDir;
+    // Update terrace operator with smooth acceleration & damping (keyboard + mouse)
+    let moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (moveDir === 0 && input.mouseDown && input.mouseX !== null) {
+      const targetLocalX = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, input.mouseX - width * 0.5));
+      const diff = targetLocalX - player.x;
+      if (Math.abs(diff) > 6) {
+        moveDir = Math.max(-1, Math.min(1, diff / 45));
+      }
+    }
+
+    if (Math.abs(moveDir) > 0.02) {
+      player.vx += moveDir * PLAYER_ACCEL * dt;
+      player.vx = Math.max(-PLAYER_SPEED, Math.min(PLAYER_SPEED, player.vx));
+      player.facing = moveDir >= 0 ? 1 : -1;
+    } else {
+      player.vx *= Math.exp(-PLAYER_FRICTION * dt);
+      if (Math.abs(player.vx) < 2) player.vx = 0;
+    }
+
+    player.x += player.vx * dt;
+    if (player.x <= PLAYER_MIN_X) {
+      player.x = PLAYER_MIN_X;
+      player.vx = Math.max(0, player.vx);
+    } else if (player.x >= PLAYER_MAX_X) {
+      player.x = PLAYER_MAX_X;
+      player.vx = Math.min(0, player.vx);
     }
     if (!player.grounded) {
       player.vy += GRAVITY * dt;
