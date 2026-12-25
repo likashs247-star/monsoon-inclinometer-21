@@ -927,7 +927,8 @@
       ctx.fill();
     }
 
-    // Terrace-sluice gate mechanism & operator character
+    // Terrace-sluice gate mechanism, hillside conveyor belts & operator character
+    drawHillsideConveyors(0, -height * 0.22);
     drawSluiceOperator(0, -height * 0.22);
 
     // Weather station mast
@@ -986,6 +987,96 @@
     }
 
     ctx.restore();
+  }
+
+  function drawHillsideConveyors(baseX, baseY) {
+    const t = performance.now() * 0.001;
+    const beltSpeed = 42 + phaseIndex * 8;
+    const drawBelt = (x1, y1, x2, y2, dir) => {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+
+      // Steel support legs anchored into the paddy terrace
+      ctx.strokeStyle = "#2b3a44";
+      ctx.lineWidth = 3.5;
+      for (let i = 1; i <= 2; i++) {
+        const u = i / 3;
+        const lx = x1 + dx * u;
+        const ly = y1 + dy * u;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly + 4);
+        ctx.lineTo(lx, ly + 42);
+        ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(x1, y1);
+      ctx.rotate(ang);
+
+      // Belt casing
+      ctx.fillStyle = "#1f2a33";
+      ctx.fillRect(0, -5, len, 10);
+      ctx.strokeStyle = "#8a6d37";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(0, -5, len, 10);
+
+      // Moving tread slats
+      const spacing = 16;
+      const shift = ((t * beltSpeed * dir) % spacing + spacing) % spacing;
+      ctx.strokeStyle = "rgba(180, 210, 224, 0.35)";
+      ctx.lineWidth = 1.5;
+      for (let s = shift; s < len - 2; s += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(s, -4);
+        ctx.lineTo(s, 4);
+        ctx.stroke();
+      }
+
+      // Rotating brass drive rollers at both ends
+      [0, len].forEach((rx) => {
+        ctx.save();
+        ctx.translate(rx, 0);
+        ctx.rotate(t * (beltSpeed / 12) * dir);
+        ctx.fillStyle = "#d9b166";
+        ctx.beginPath();
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#3b2c15";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-4, 0);
+        ctx.lineTo(4, 0);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Small loads gliding along the hillside conveyor belt
+      const loadCount = 2;
+      for (let i = 0; i < loadCount; i++) {
+        const u = (((t * (beltSpeed / len) * 0.85 * dir) + i / loadCount) % 1 + 1) % 1;
+        const lx = 10 + u * (len - 20);
+        if ((i + (dir > 0 ? 0 : 1)) % 2 === 0) {
+          ctx.fillStyle = "#c9a66b";
+          ctx.beginPath();
+          ctx.ellipse(lx, -9, 6.5, 4.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = "#485966";
+          ctx.fillRect(lx - 5.5, -13, 11, 8);
+          ctx.strokeStyle = "#f2cf88";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(lx - 5.5, -13, 11, 8);
+        }
+      }
+
+      ctx.restore();
+    };
+
+    // Left intake conveyor & right outfeed conveyor connecting to the balancing platform
+    drawBelt(baseX - Math.max(190, width * 0.34), baseY - 12, baseX - 96, baseY + 12, 1);
+    drawBelt(baseX + 48, baseY + 12, baseX + Math.max(190, width * 0.34), baseY + 26, 1);
   }
 
   function drawSluiceOperator(baseX, baseY) {
