@@ -950,14 +950,60 @@
     const wheelAngle = t * (bracing !== 0 ? 5.5 : 0.4) * (bracing || 1);
     const pumpDip = drainPulse > 0 ? Math.sin(drainPulse * Math.PI) * 5 : 0;
 
-    // Small wooden sluice platform beside borehole
-    const px = baseX - 38;
+    // Movable inclinometer balancing platform resting on a brass fulcrum & rail
+    const platformSlide = Math.max(-16, Math.min(16, player.x * 0.14 + bracing * 5));
+    const platformTilt = Math.max(-0.14, Math.min(0.14, (player.x * 0.0007) + (tilt * 0.0022)));
+    const px = baseX - 24 + platformSlide;
     const py = baseY + 6;
+
+    // Fixed iron guide rail below platform
+    ctx.fillStyle = "#202b33";
+    ctx.fillRect(baseX - 96, py + 19, 144, 5);
+    ctx.strokeStyle = "#8a6d37";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(baseX - 96, py + 19, 144, 5);
+
+    // Central brass fulcrum triangle
+    ctx.fillStyle = "#b88e47";
+    ctx.beginPath();
+    ctx.moveTo(px - 10, py + 20);
+    ctx.lineTo(px + 10, py + 20);
+    ctx.lineTo(px, py + 4);
+    ctx.closePath();
+    ctx.fill();
+
+    // Twin hydraulic struts connecting rail to balancing beam ends
+    const endOffset = 62;
+    const leftLift = Math.sin(-platformTilt) * endOffset;
+    const rightLift = Math.sin(platformTilt) * endOffset;
+    ctx.strokeStyle = "#6c8796";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(px - 44, py + 19);
+    ctx.lineTo(px - endOffset + 6, py + leftLift + 4);
+    ctx.moveTo(px + 44, py + 19);
+    ctx.lineTo(px + endOffset - 6, py + rightLift + 4);
+    ctx.stroke();
+
+    // Tilting balancing platform beam
+    ctx.save();
+    ctx.translate(px, py + 2);
+    ctx.rotate(platformTilt);
     ctx.fillStyle = "#5a422d";
-    ctx.fillRect(px - 28, py, 56, 7);
-    ctx.fillStyle = "#3e2c1d";
-    ctx.fillRect(px - 24, py + 7, 5, 16);
-    ctx.fillRect(px + 19, py + 7, 5, 16);
+    ctx.fillRect(-endOffset, -3, endOffset * 2, 8);
+    ctx.strokeStyle = "#e8c474";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(-endOffset, -3, endOffset * 2, 8);
+
+    // Built-in inclinometer spirit-level tube inside the beam
+    ctx.fillStyle = "rgba(12, 26, 36, 0.9)";
+    ctx.fillRect(-18, -1, 36, 4);
+    const bubbleX = Math.max(-13, Math.min(13, -platformTilt * 95));
+    ctx.fillStyle = Math.abs(platformTilt) < 0.05 ? "#3cd093" : "#f2cf88";
+    ctx.beginPath();
+    ctx.arc(bubbleX, 1, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
     // Sluice gate frame & turning brass wheel
     const gx = baseX - 18;
