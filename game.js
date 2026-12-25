@@ -161,7 +161,23 @@
   let alarmTimer = 0;
 
   // Input state
-  const input = { left: false, right: false };
+  const input = { left: false, right: false, jump: false };
+
+  // Terrace operator character state (local coordinates relative to borehole pivot)
+  const player = {
+    x: -46,
+    y: 0, // 0 = standing on terrace deck, negative = jumping upward
+    vy: 0,
+    facing: 1,
+    grounded: true
+  };
+  const PLAYER_MIN_X = -150;
+  const PLAYER_MAX_X = 110;
+  const PLAYER_SPEED = 145;
+  const JUMP_VEL = -230;
+  const GRAVITY = 680;
+  let interactPrompt = "";
+  let interactFlash = 0;
 
   // Particles
   const raindrops = [];
@@ -206,6 +222,14 @@
     debris.length = 0;
     input.left = false;
     input.right = false;
+    input.jump = false;
+    player.x = -46;
+    player.y = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.grounded = true;
+    interactPrompt = "";
+    interactFlash = 0;
     updateHUD();
   }
 
@@ -312,6 +336,24 @@
   bindHoldButton(leftBtn, "left");
   bindHoldButton(rightBtn, "right");
 
+  function interactWithObject() {
+    if (state !== "playing") return;
+    // Near Sluice Gate wheel (x ≈ -18)
+    if (Math.abs(player.x - (-18)) < 38) {
+      activateDrain();
+      interactFlash = 0.6;
+      return;
+    }
+    // Near Weather Station Mast (x ≈ 0..24) — brief tilt stabilization
+    if (Math.abs(player.x - 12) < 34) {
+      ensureAudio();
+      tiltVel *= 0.35;
+      tilt *= 0.88;
+      interactFlash = 0.6;
+      playTone(440, 0.16, "triangle", 0.08);
+    }
+  }
+
   window.addEventListener("keydown", (e) => {
     if (e.code === "ArrowLeft" || e.code === "KeyA") {
       input.left = true;
@@ -319,6 +361,14 @@
     } else if (e.code === "ArrowRight" || e.code === "KeyD") {
       input.right = true;
       rightBtn.classList.add("active");
+    } else if (e.code === "ArrowUp" || e.code === "KeyW") {
+      if (state === "playing" && player.grounded) {
+        player.vy = JUMP_VEL;
+        player.grounded = false;
+        playTone(260, 0.09, "sine", 0.05);
+      }
+    } else if (e.code === "KeyE") {
+      interactWithObject();
     } else if (e.code === "Space") {
       e.preventDefault();
       if (state === "title") startGame();
@@ -408,6 +458,31 @@
     }
 
     if (state !== "playing") return;
+
+    // Update terrace operator movement & jump
+    const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (moveDir !== 0) {
+      player.x += moveDir * PLAYER_SPEED * dt;
+      player.x = Math.max(PLAYER_MIN_X, Math.min(PLAYER_MAX_X, player.x));
+      player.facing = moveDir;
+    }
+    if (!player.grounded) {
+      player.vy += GRAVITY * dt;
+      player.y += player.vy * dt;
+      if (player.y >= 0) {
+        player.y = 0;
+        player.vy = 0;
+        player.grounded = true;
+      }
+    }
+    interactFlash = Math.max(0, interactFlash - dt);
+    if (Math.abs(player.x - (-18)) < 38) {
+      interactPrompt = drainCooldown <= 0 ? "[E] DRAIN SLUICE" : "COOLING...";
+    } else if (Math.abs(player.x - 12) < 34) {
+      interactPrompt = "[E] STEADY MAST";
+    } else {
+      interactPrompt = "";
+    }
 
     timeElapsed += dt;
     phaseIndex = Math.min(PHASES.length - 1, Math.floor(timeElapsed / 18));
@@ -861,8 +936,8 @@
     }
 
     // Operator character (bright yellow monsoon raincoat & hat)
-    const cx = baseX - 46 + lean * 0.6;
-    const cy = py + pumpDip * 0.35;
+    const cx = baseX + player.x;
+    const cy = py + player.y + pumpDip * 0.35;
 
     // Boots
     ctx.fillStyle = "#1c2329";
@@ -882,28 +957,47 @@
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Arms reaching toward the sluice wheel
+    // Arms (reach toward wheel if close, otherwise follow facing direction)
     ctx.strokeStyle = "#f2c14e";
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(cx + 4, cy - 15);
-    ctx.lineTo(gx - 4, gy + 10 + pumpDip * 0.5);
+    if (Math.abs(player.x - (-18)) < 42 && player.grounded) {
+      ctx.moveTo(cx + 4, cy - 15);
+      ctx.lineTo(gx - 4, gy + 10 + pumpDip * 0.5);
+    } else {
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx + player.facing * 9, cy - 11 + (player.grounded ? 0 : -5));
+    }
     ctx.stroke();
 
     // Head
     ctx.fillStyle = "#f0c9a0";
     ctx.beginPath();
-    ctx.arc(cx + lean * 0.2, cy - 23, 5, 0, Math.PI * 2);
+    ctx.arc(cx + lean * 0.15, cy - 23, 5, 0, Math.PI * 2);
     ctx.fill();
 
     // Rain hat (sou'wester)
     ctx.fillStyle = "#e0a92b";
     ctx.beginPath();
-    ctx.moveTo(cx - 8 + lean * 0.25, cy - 25);
-    ctx.quadraticCurveTo(cx + lean * 0.25, cy - 33, cx + 8 + lean * 0.25, cy - 25);
+    ctx.moveTo(cx - 8 + lean * 0.2, cy - 25);
+    ctx.quadraticCurveTo(cx + lean * 0.2, cy - 33, cx + 8 + lean * 0.2, cy - 25);
     ctx.closePath();
     ctx.fill();
+
+    // Floating interaction prompt above player
+    if (state === "playing" && interactPrompt) {
+      ctx.font = "700 10px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      const tw = ctx.measureText(interactPrompt).width + 12;
+      ctx.fillStyle = interactFlash > 0 ? "rgba(60, 208, 147, 0.9)" : "rgba(11, 22, 32, 0.85)";
+      ctx.fillRect(cx - tw / 2, cy - 52, tw, 17);
+      ctx.strokeStyle = "rgba(242, 207, 136, 0.7)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - tw / 2, cy - 52, tw, 17);
+      ctx.fillStyle = interactFlash > 0 ? "#0c1922" : "#f2cf88";
+      ctx.fillText(interactPrompt, cx, cy - 40);
+    }
   }
 
   function drawInclinometerDial(cx, cy, radius) {
