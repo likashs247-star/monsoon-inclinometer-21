@@ -745,6 +745,9 @@
       ctx.fill();
     }
 
+    // Terrace-sluice gate mechanism & operator character
+    drawSluiceOperator(0, -height * 0.22);
+
     // Weather station mast
     ctx.strokeStyle = "#cbd9e2";
     ctx.lineWidth = 3;
@@ -801,6 +804,106 @@
     }
 
     ctx.restore();
+  }
+
+  function drawSluiceOperator(baseX, baseY) {
+    const t = performance.now() * 0.001;
+    const bracing = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const lean = bracing * 4.5 + Math.sin(t * 2.2) * 0.8 + wind * 0.03;
+    const wheelAngle = t * (bracing !== 0 ? 5.5 : 0.4) * (bracing || 1);
+    const pumpDip = drainPulse > 0 ? Math.sin(drainPulse * Math.PI) * 5 : 0;
+
+    // Small wooden sluice platform beside borehole
+    const px = baseX - 38;
+    const py = baseY + 6;
+    ctx.fillStyle = "#5a422d";
+    ctx.fillRect(px - 28, py, 56, 7);
+    ctx.fillStyle = "#3e2c1d";
+    ctx.fillRect(px - 24, py + 7, 5, 16);
+    ctx.fillRect(px + 19, py + 7, 5, 16);
+
+    // Sluice gate frame & turning brass wheel
+    const gx = baseX - 18;
+    const gy = py - 22;
+    ctx.strokeStyle = "#3d2c1e";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(gx - 8, gy, 16, 22);
+
+    // Turning brass valve wheel
+    ctx.save();
+    ctx.translate(gx, gy + 10);
+    ctx.rotate(wheelAngle);
+    ctx.strokeStyle = "#e8c474";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-7, 0);
+    ctx.lineTo(7, 0);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(0, 7);
+    ctx.stroke();
+    ctx.restore();
+
+    // Water spray jet when drain pump fires
+    if (drainPulse > 0.08) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(110, 238, 210, ${drainPulse * 0.9})`;
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(gx - 8, gy + 16);
+        ctx.lineTo(gx - 28 - i * 10 * drainPulse, gy + 24 + i * 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Operator character (bright yellow monsoon raincoat & hat)
+    const cx = baseX - 46 + lean * 0.6;
+    const cy = py + pumpDip * 0.35;
+
+    // Boots
+    ctx.fillStyle = "#1c2329";
+    ctx.fillRect(cx - 5, cy - 5, 4, 5);
+    ctx.fillRect(cx + 1, cy - 5, 4, 5);
+
+    // Yellow raincoat torso (trapezoid)
+    ctx.fillStyle = "#f2c14e";
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, cy - 18);
+    ctx.lineTo(cx + 6, cy - 18);
+    ctx.lineTo(cx + 9, cy - 4);
+    ctx.lineTo(cx - 9, cy - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#b5851f";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Arms reaching toward the sluice wheel
+    ctx.strokeStyle = "#f2c14e";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx + 4, cy - 15);
+    ctx.lineTo(gx - 4, gy + 10 + pumpDip * 0.5);
+    ctx.stroke();
+
+    // Head
+    ctx.fillStyle = "#f0c9a0";
+    ctx.beginPath();
+    ctx.arc(cx + lean * 0.2, cy - 23, 5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rain hat (sou'wester)
+    ctx.fillStyle = "#e0a92b";
+    ctx.beginPath();
+    ctx.moveTo(cx - 8 + lean * 0.25, cy - 25);
+    ctx.quadraticCurveTo(cx + lean * 0.25, cy - 33, cx + 8 + lean * 0.25, cy - 25);
+    ctx.closePath();
+    ctx.fill();
   }
 
   function drawInclinometerDial(cx, cy, radius) {
