@@ -480,22 +480,41 @@
       ctx.translate(sx, sy);
     }
 
-    // Sky gradient (stormy teal-slate)
+    // Sky gradient (layered monsoon clouds over emerald-teal horizon)
     const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, "#07111a");
-    sky.addColorStop(0.55, "#102534");
-    sky.addColorStop(1, "#183344");
+    sky.addColorStop(0, "#0b1a24");
+    sky.addColorStop(0.38, "#183644");
+    sky.addColorStop(0.72, "#2c5864");
+    sky.addColorStop(1, "#467675");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
 
-    // Distant storm clouds
-    ctx.fillStyle = "rgba(7, 15, 22, 0.45)";
-    for (let i = 0; i < 6; i++) {
-      const cx = ((i * 290 + timeElapsed * (12 + wind * 0.4)) % (width + 400)) - 200;
-      const cy = 60 + (i % 3) * 34;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, 170 + (i % 2) * 50, 44, 0, 0, Math.PI * 2);
-      ctx.fill();
+    // Soft overcast sun glow behind clouds
+    const sunGlow = ctx.createRadialGradient(width * 0.72, height * 0.2, 10, width * 0.72, height * 0.2, width * 0.36);
+    sunGlow.addColorStop(0, "rgba(220, 240, 232, 0.22)");
+    sunGlow.addColorStop(0.5, "rgba(140, 196, 200, 0.08)");
+    sunGlow.addColorStop(1, "rgba(140, 196, 200, 0)");
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, width, height);
+
+    // Layered cloudy skies (distant lighter + closer darker monsoon clouds)
+    for (let layer = 0; layer < 2; layer++) {
+      const count = layer === 0 ? 7 : 6;
+      const speedMul = layer === 0 ? 6 : 13;
+      const alpha = layer === 0 ? 0.28 : 0.42;
+      ctx.fillStyle = layer === 0 ? `rgba(182, 210, 218, ${alpha})` : `rgba(18, 34, 46, ${alpha})`;
+      for (let i = 0; i < count; i++) {
+        const cx = ((i * 280 + timeElapsed * (speedMul + wind * 0.35)) % (width + 440)) - 220;
+        const cy = (layer === 0 ? 68 : 108) + (i % 3) * 32;
+        const rx = (layer === 0 ? 150 : 185) + (i % 2) * 55;
+        const ry = layer === 0 ? 34 : 46;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(cx + rx * 0.35, cy - ry * 0.28, rx * 0.55, ry * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Lightning flash overlay
@@ -504,20 +523,80 @@
       ctx.fillRect(0, 0, width, height);
     }
 
-    // Background mountain ridge
-    ctx.fillStyle = "#0d1f2b";
+    // Far misty mountains
+    ctx.fillStyle = "#1f424a";
     ctx.beginPath();
-    ctx.moveTo(0, height * 0.7);
-    ctx.lineTo(width * 0.22, height * 0.46);
-    ctx.lineTo(width * 0.45, height * 0.6);
-    ctx.lineTo(width * 0.72, height * 0.42);
-    ctx.lineTo(width, height * 0.62);
+    ctx.moveTo(0, height * 0.62);
+    ctx.lineTo(width * 0.14, height * 0.4);
+    ctx.lineTo(width * 0.28, height * 0.5);
+    ctx.lineTo(width * 0.46, height * 0.33);
+    ctx.lineTo(width * 0.64, height * 0.48);
+    ctx.lineTo(width * 0.82, height * 0.31);
+    ctx.lineTo(width, height * 0.46);
     ctx.lineTo(width, height);
     ctx.lineTo(0, height);
     ctx.closePath();
     ctx.fill();
 
-    // Tilted hillside cutaway centered at bottom-middle
+    // Mid mountain range with atmospheric green-slate tint
+    ctx.fillStyle = "#183834";
+    ctx.beginPath();
+    ctx.moveTo(0, height * 0.72);
+    ctx.lineTo(width * 0.18, height * 0.45);
+    ctx.lineTo(width * 0.36, height * 0.56);
+    ctx.lineTo(width * 0.58, height * 0.44);
+    ctx.lineTo(width * 0.77, height * 0.39);
+    ctx.lineTo(width * 0.94, height * 0.54);
+    ctx.lineTo(width, height * 0.5);
+    ctx.lineTo(width, height);
+    ctx.lineTo(0, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // Animated Waterfalls cascading down the mid mountains
+    const drawWaterfall = (wx, topY, botY, wWidth) => {
+      const wfGrad = ctx.createLinearGradient(0, topY, 0, botY);
+      wfGrad.addColorStop(0, "rgba(210, 244, 250, 0.72)");
+      wfGrad.addColorStop(0.65, "rgba(170, 224, 238, 0.52)");
+      wfGrad.addColorStop(1, "rgba(200, 240, 248, 0.18)");
+      ctx.fillStyle = wfGrad;
+      ctx.fillRect(wx - wWidth / 2, topY, wWidth, botY - topY);
+
+      // Moving foam streaks
+      ctx.strokeStyle = "rgba(240, 252, 255, 0.7)";
+      ctx.lineWidth = 1.6;
+      const t = (performance.now() * 0.001) % 100;
+      for (let i = 0; i < 4; i++) {
+        const sx = wx - wWidth * 0.35 + (i / 3) * (wWidth * 0.7);
+        const offset = ((t * (1.8 + i * 0.25) + i * 0.37) % 1);
+        const y1 = topY + offset * (botY - topY - 18);
+        ctx.beginPath();
+        ctx.moveTo(sx, y1);
+        ctx.lineTo(sx, Math.min(botY, y1 + 18 + (i % 2) * 10));
+        ctx.stroke();
+      }
+
+      // Rising mist spray at base
+      const mist = ctx.createRadialGradient(wx, botY, 4, wx, botY, wWidth * 2.8);
+      mist.addColorStop(0, "rgba(215, 245, 250, 0.45)");
+      mist.addColorStop(1, "rgba(215, 245, 250, 0)");
+      ctx.fillStyle = mist;
+      ctx.beginPath();
+      ctx.arc(wx, botY, wWidth * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    drawWaterfall(width * 0.18, height * 0.46, height * 0.72, Math.max(10, width * 0.012));
+    drawWaterfall(width * 0.77, height * 0.4, height * 0.71, Math.max(14, width * 0.016));
+
+    // Soft valley mist separating mountains from foreground paddy terraces
+    const valleyMist = ctx.createLinearGradient(0, height * 0.56, 0, height * 0.78);
+    valleyMist.addColorStop(0, "rgba(182, 224, 220, 0)");
+    valleyMist.addColorStop(0.55, "rgba(182, 224, 220, 0.16)");
+    valleyMist.addColorStop(1, "rgba(182, 224, 220, 0)");
+    ctx.fillStyle = valleyMist;
+    ctx.fillRect(0, height * 0.56, width, height * 0.22);
+
+    // Tilted hillside paddy field cutaway centered at bottom-middle
     const pivotX = width * 0.5;
     const pivotY = height * 0.86;
     const tiltRad = (tilt * Math.PI) / 180;
@@ -528,45 +607,76 @@
 
     // Saturation water tint inside soil
     const satRatio = pressure / 100;
-    const soilTop = "#3a4c3b";
-    const soilMid = satRatio > 0.65 ? "#2e3d47" : "#4f3e31";
     const bedrock = "#26313a";
 
     // Bedrock layer
     ctx.fillStyle = bedrock;
     ctx.beginPath();
     ctx.moveTo(-width * 0.7, 200);
-    ctx.lineTo(-width * 0.7, -height * 0.08);
-    ctx.lineTo(width * 0.7, -height * 0.14);
+    ctx.lineTo(-width * 0.7, -height * 0.02);
+    ctx.lineTo(width * 0.7, -height * 0.08);
     ctx.lineTo(width * 0.7, 200);
     ctx.closePath();
     ctx.fill();
 
-    // Saturated soil layer
-    ctx.fillStyle = soilMid;
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.7, -height * 0.04);
-    ctx.quadraticCurveTo(0, -height * 0.26, width * 0.7, -height * 0.09);
-    ctx.lineTo(width * 0.7, height * 0.02);
-    ctx.lineTo(-width * 0.7, height * 0.02);
-    ctx.closePath();
-    ctx.fill();
+    // Lush green paddy field terraces (stacked curved bands)
+    const terraceColors = [
+      { top: "#4f8f47", bund: "#304f2a", y: -height * 0.21, curve: -height * 0.08 },
+      { top: "#3f7e3c", bund: "#274423", y: -height * 0.15, curve: -height * 0.06 },
+      { top: "#336e34", bund: "#213a1f", y: -height * 0.09, curve: -height * 0.04 },
+      { top: "#285a2d", bund: "#1a2f19", y: -height * 0.03, curve: -height * 0.025 }
+    ];
+    terraceColors.forEach((tr, idx) => {
+      // Flooded green paddy terrace band
+      ctx.fillStyle = tr.top;
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.7, tr.y + 18);
+      ctx.quadraticCurveTo(0, tr.y + tr.curve, width * 0.7, tr.y + 4);
+      ctx.lineTo(width * 0.7, tr.y + 72);
+      ctx.lineTo(-width * 0.7, tr.y + 72);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle water reflection shimmer on each terrace
+      ctx.fillStyle = `rgba(148, 214, 212, ${0.12 + satRatio * 0.14})`;
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.7, tr.y + 20);
+      ctx.quadraticCurveTo(0, tr.y + tr.curve + 2, width * 0.7, tr.y + 6);
+      ctx.lineTo(width * 0.7, tr.y + 16);
+      ctx.quadraticCurveTo(0, tr.y + tr.curve + 14, -width * 0.7, tr.y + 30);
+      ctx.closePath();
+      ctx.fill();
+
+      // Earthen terrace retaining bund line
+      ctx.strokeStyle = tr.bund;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-width * 0.7, tr.y + 18);
+      ctx.quadraticCurveTo(0, tr.y + tr.curve, width * 0.7, tr.y + 4);
+      ctx.stroke();
+
+      // Swaying rice shoots along the terrace crest
+      ctx.strokeStyle = idx % 2 === 0 ? "#7bc464" : "#67ad54";
+      ctx.lineWidth = 1.4;
+      const sway = Math.sin(performance.now() * 0.002 + idx) * 2.5 + wind * 0.1;
+      for (let rx = -width * 0.56; rx <= width * 0.56; rx += 28) {
+        const u = (rx + width * 0.7) / (width * 1.4);
+        const yOnCurve =
+          (1 - u) * (1 - u) * (tr.y + 18) +
+          2 * (1 - u) * u * (tr.y + tr.curve) +
+          u * u * (tr.y + 4);
+        ctx.beginPath();
+        ctx.moveTo(rx, yOnCurve + 6);
+        ctx.lineTo(rx + sway, yOnCurve - 5);
+        ctx.stroke();
+      }
+    });
 
     // Pore water sheen rising inside the soil
     if (satRatio > 0.05) {
-      ctx.fillStyle = `rgba(58, 175, 215, ${0.08 + satRatio * 0.22})`;
-      ctx.fillRect(-width * 0.7, -height * 0.04 - satRatio * 48, width * 1.4, satRatio * 80 + 40);
+      ctx.fillStyle = `rgba(58, 175, 215, ${0.06 + satRatio * 0.2})`;
+      ctx.fillRect(-width * 0.7, -height * 0.04 - satRatio * 42, width * 1.4, satRatio * 74 + 40);
     }
-
-    // Surface grass crust
-    ctx.fillStyle = soilTop;
-    ctx.beginPath();
-    ctx.moveTo(-width * 0.7, -height * 0.04);
-    ctx.quadraticCurveTo(0, -height * 0.26, width * 0.7, -height * 0.09);
-    ctx.lineTo(width * 0.7, -height * 0.06);
-    ctx.quadraticCurveTo(0, -height * 0.225, -width * 0.7, -height * 0.01);
-    ctx.closePath();
-    ctx.fill();
 
     // Inclinometer borehole casing in center
     ctx.fillStyle = "#192630";
