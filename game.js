@@ -583,12 +583,20 @@
     }
 
     let loadTorque = 0;
+    const isUnbalanced = Math.abs(tilt) >= 18;
     for (let i = platformLoads.length - 1; i >= 0; i--) {
       const ld = platformLoads[i];
-      ld.x += ld.vx * dt;
+      // Load Protection: engage safety wheel brakes when the platform becomes unbalanced
+      ld.braked = isUnbalanced;
+      if (!ld.braked) {
+        ld.x += ld.vx * dt;
+      } else {
+        // Gently nudge away from outer edges so loads never fall off
+        ld.x = Math.max(-54, Math.min(54, ld.x));
+      }
       // Load applies torque proportional to its distance from the fulcrum
       loadTorque += (ld.x / 62) * ld.weight * 14;
-      if (ld.x < -72 || ld.x > 72) {
+      if (!ld.braked && (ld.x < -72 || ld.x > 72)) {
         platformLoads.splice(i, 1);
       }
     }
@@ -1041,10 +1049,20 @@
     ctx.arc(bubbleX, 1, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
+    // Raised brass end-stop bumpers & retaining guardrail to prevent loads from falling
+    ctx.strokeStyle = "rgba(232, 196, 116, 0.7)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-endOffset + 3, -3);
+    ctx.lineTo(-endOffset + 3, -11);
+    ctx.lineTo(endOffset - 3, -11);
+    ctx.lineTo(endOffset - 3, -3);
+    ctx.stroke();
+
     // Draw traveling loads riding atop the balancing platform
     for (let i = 0; i < platformLoads.length; i++) {
       const ld = platformLoads[i];
-      const bob = Math.sin(t * 9 + i) * 0.8;
+      const bob = ld.braked ? 0 : Math.sin(t * 9 + i) * 0.8;
       if (ld.kind === "sack") {
         // Woven rice sack load
         ctx.fillStyle = "#c9a66b";
@@ -1063,8 +1081,8 @@
         ctx.lineWidth = 1.2;
         ctx.strokeRect(ld.x - w / 2, -13 + bob, w, 10);
       }
-      // Tiny roller wheels
-      ctx.fillStyle = "#1c2329";
+      // Tiny roller wheels (glow amber when safety brakes are engaged)
+      ctx.fillStyle = ld.braked ? "#f5b041" : "#1c2329";
       ctx.beginPath();
       ctx.arc(ld.x - 4, -3, 2, 0, Math.PI * 2);
       ctx.arc(ld.x + 4, -3, 2, 0, Math.PI * 2);
