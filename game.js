@@ -161,7 +161,7 @@
   let alarmTimer = 0;
 
   // Input state
-  const input = { left: false, right: false, jump: false, mouseDown: false, mouseX: null };
+  const input = { left: false, right: false, jump: false, fine: false, mouseDown: false, mouseX: null };
 
   // Terrace operator character state (local coordinates relative to borehole pivot)
   const player = {
@@ -226,6 +226,7 @@
     input.left = false;
     input.right = false;
     input.jump = false;
+    input.fine = false;
     input.mouseDown = false;
     input.mouseX = null;
     player.x = -46;
@@ -361,7 +362,9 @@
   }
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+      input.fine = true;
+    } else if (e.code === "ArrowLeft" || e.code === "KeyA") {
       input.left = true;
       leftBtn.classList.add("active");
     } else if (e.code === "ArrowRight" || e.code === "KeyD") {
@@ -422,7 +425,9 @@
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   window.addEventListener("keyup", (e) => {
-    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+    if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+      input.fine = false;
+    } else if (e.code === "ArrowLeft" || e.code === "KeyA") {
       input.left = false;
       leftBtn.classList.remove("active");
     } else if (e.code === "ArrowRight" || e.code === "KeyD") {
@@ -558,11 +563,13 @@
     pressure = Math.min(100, pressure + p.satRate * dt);
     if (drainCooldown > 0) drainCooldown = Math.max(0, drainCooldown - dt);
 
-    // Slope physics
+    // Slope physics: player position acts as a real counterweight + active brace torque
     const satFactor = 0.65 + (pressure / 100) * 1.45;
     const windTorque = wind * 0.58 * satFactor;
     const instability = tilt * (0.38 + (pressure / 100) * 0.52); // soil slips faster when saturated
-    const playerTorque = (input.right ? 1 : 0) * 44 - (input.left ? 1 : 0) * 44;
+    const fineFactor = input.fine ? 0.45 : 1.0;
+    const counterweightTorque = (player.x / PLAYER_MAX_X) * 12;
+    const playerTorque = ((input.right ? 1 : 0) * 44 - (input.left ? 1 : 0) * 44) * fineFactor + counterweightTorque;
 
     tiltVel += (windTorque + instability + playerTorque) * dt;
     // Damping
