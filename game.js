@@ -517,10 +517,26 @@
       }
     }
 
-    // Lightning flash overlay
+    // Lightning flash overlay & jagged sky bolt
     if (lightningAlpha > 0.01) {
       ctx.fillStyle = `rgba(215, 240, 255, ${lightningAlpha * 0.28})`;
       ctx.fillRect(0, 0, width, height);
+      if (lightningAlpha > 0.32) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(235, 248, 255, ${Math.min(1, lightningAlpha * 1.4)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        let bx = width * 0.32 + Math.sin(nextLightning * 3.1) * (width * 0.22);
+        let by = 0;
+        ctx.moveTo(bx, by);
+        for (let seg = 0; seg < 6; seg++) {
+          bx += Math.sin(seg * 2.7 + nextLightning) * 28;
+          by += height * 0.075;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Far misty mountains
@@ -647,6 +663,23 @@
       ctx.closePath();
       ctx.fill();
 
+      // Animated flowing water ripple streaks across the flooded terrace
+      const flowT = performance.now() * 0.001;
+      ctx.strokeStyle = `rgba(205, 242, 246, ${0.16 + satRatio * 0.18})`;
+      ctx.lineWidth = 1.1;
+      for (let f = 0; f < 5; f++) {
+        const fx = (((f * 260 + flowT * (38 + idx * 9 + Math.abs(wind) * 0.6)) % (width * 1.2)) - width * 0.6);
+        const u = (fx + width * 0.7) / (width * 1.4);
+        const fy =
+          (1 - u) * (1 - u) * (tr.y + 24) +
+          2 * (1 - u) * u * (tr.y + tr.curve + 8) +
+          u * u * (tr.y + 10);
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + 28 + (f % 2) * 14, fy);
+        ctx.stroke();
+      }
+
       // Earthen terrace retaining bund line
       ctx.strokeStyle = tr.bund;
       ctx.lineWidth = 4;
@@ -654,6 +687,25 @@
       ctx.moveTo(-width * 0.7, tr.y + 18);
       ctx.quadraticCurveTo(0, tr.y + tr.curve, width * 0.7, tr.y + 4);
       ctx.stroke();
+
+      // Small overflowing water cascade spilling from one terrace to the next
+      if (idx < terraceColors.length - 1) {
+        const spillX = (idx % 2 === 0 ? -0.26 : 0.24) * width;
+        const u = (spillX + width * 0.7) / (width * 1.4);
+        const sy =
+          (1 - u) * (1 - u) * (tr.y + 18) +
+          2 * (1 - u) * u * (tr.y + tr.curve) +
+          u * u * (tr.y + 4);
+        ctx.fillStyle = "rgba(195, 238, 245, 0.36)";
+        ctx.fillRect(spillX - 5, sy, 10, 42);
+        ctx.strokeStyle = "rgba(235, 252, 255, 0.55)";
+        ctx.lineWidth = 1.2;
+        const dropOffset = (flowT * 46 + idx * 13) % 28;
+        ctx.beginPath();
+        ctx.moveTo(spillX, sy + dropOffset);
+        ctx.lineTo(spillX, sy + dropOffset + 12);
+        ctx.stroke();
+      }
 
       // Swaying rice shoots along the terrace crest
       ctx.strokeStyle = idx % 2 === 0 ? "#7bc464" : "#67ad54";
