@@ -182,6 +182,10 @@
   let interactPrompt = "";
   let interactFlash = 0;
 
+  // Movable loads traveling across the balancing platform
+  const platformLoads = [];
+  let nextLoadSpawn = 3.5;
+
   // Particles
   const raindrops = [];
   const splashes = [];
@@ -237,6 +241,8 @@
     player.grounded = true;
     interactPrompt = "";
     interactFlash = 0;
+    platformLoads.length = 0;
+    nextLoadSpawn = 3.2;
     updateHUD();
   }
 
@@ -563,7 +569,31 @@
     pressure = Math.min(100, pressure + p.satRate * dt);
     if (drainCooldown > 0) drainCooldown = Math.max(0, drainCooldown - dt);
 
-    // Slope physics: player position acts as a real counterweight + active brace torque
+    // Update movable loads traveling across the terrace-sluice platform
+    nextLoadSpawn -= dt;
+    if (nextLoadSpawn <= 0 && platformLoads.length < 2) {
+      const dir = Math.random() < 0.5 ? 1 : -1;
+      platformLoads.push({
+        x: dir > 0 ? -62 : 62,
+        vx: dir * (24 + phaseIndex * 4 + Math.random() * 10),
+        weight: 0.75 + Math.random() * 0.65,
+        kind: Math.random() < 0.5 ? "sack" : "weight"
+      });
+      nextLoadSpawn = Math.max(3.6, 7.2 - phaseIndex * 0.6) + Math.random() * 2;
+    }
+
+    let loadTorque = 0;
+    for (let i = platformLoads.length - 1; i >= 0; i--) {
+      const ld = platformLoads[i];
+      ld.x += ld.vx * dt;
+      // Load applies torque proportional to its distance from the fulcrum
+      loadTorque += (ld.x / 62) * ld.weight * 14;
+      if (ld.x < -72 || ld.x > 72) {
+        platformLoads.splice(i, 1);
+      }
+    }
+
+    // Slope physics: player position acts as a real counterweight + active brace torque + traveling loads
     const satFactor = 0.65 + (pressure / 100) * 1.45;
     const windTorque = wind * 0.58 * satFactor;
     const instability = tilt * (0.38 + (pressure / 100) * 0.52); // soil slips faster when saturated
@@ -571,7 +601,7 @@
     const counterweightTorque = (player.x / PLAYER_MAX_X) * 12;
     const playerTorque = ((input.right ? 1 : 0) * 44 - (input.left ? 1 : 0) * 44) * fineFactor + counterweightTorque;
 
-    tiltVel += (windTorque + instability + playerTorque) * dt;
+    tiltVel += (windTorque + instability + playerTorque + loadTorque) * dt;
     // Damping
     tiltVel *= Math.pow(0.24, dt);
     tilt += tiltVel * dt;
@@ -1010,6 +1040,36 @@
     ctx.beginPath();
     ctx.arc(bubbleX, 1, 2.2, 0, Math.PI * 2);
     ctx.fill();
+
+    // Draw traveling loads riding atop the balancing platform
+    for (let i = 0; i < platformLoads.length; i++) {
+      const ld = platformLoads[i];
+      const bob = Math.sin(t * 9 + i) * 0.8;
+      if (ld.kind === "sack") {
+        // Woven rice sack load
+        ctx.fillStyle = "#c9a66b";
+        ctx.beginPath();
+        ctx.ellipse(ld.x, -9 + bob, 8 * ld.weight * 0.85, 6.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#6e5227";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      } else {
+        // Brass ballast weight crate
+        const w = 13 * ld.weight * 0.85;
+        ctx.fillStyle = "#485966";
+        ctx.fillRect(ld.x - w / 2, -13 + bob, w, 10);
+        ctx.strokeStyle = "#f2cf88";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(ld.x - w / 2, -13 + bob, w, 10);
+      }
+      // Tiny roller wheels
+      ctx.fillStyle = "#1c2329";
+      ctx.beginPath();
+      ctx.arc(ld.x - 4, -3, 2, 0, Math.PI * 2);
+      ctx.arc(ld.x + 4, -3, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
 
     // Hanging brass plumb-bobs at both ends of the balancing platform (always hang toward gravity)
