@@ -1005,6 +1005,48 @@
     ctx.fill();
     ctx.restore();
 
+    // Hanging brass plumb-bobs at both ends of the balancing platform (always hang toward gravity)
+    const bobColor = Math.abs(tilt) >= 28 ? "#ef5b5b" : Math.abs(platformTilt) < 0.045 ? "#3cd093" : "#f2cf88";
+    const worldAngleOffset = -(tilt * Math.PI / 180) * 0.28 + Math.sin(t * 2.4) * 0.025 + wind * 0.0012;
+    [-endOffset + 8, endOffset - 8].forEach((localEndX) => {
+      const anchorX = px + Math.cos(platformTilt) * localEndX;
+      const anchorY = py + 6 + Math.sin(platformTilt) * localEndX;
+      const cordLen = 30;
+      ctx.save();
+      ctx.translate(anchorX, anchorY);
+      ctx.rotate(worldAngleOffset);
+
+      // Reference vertical centerline tick (shows ideal balance)
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, cordLen + 5);
+      ctx.lineTo(0, cordLen + 11);
+      ctx.stroke();
+
+      // Plumb cord
+      ctx.strokeStyle = "rgba(232, 224, 200, 0.85)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, cordLen);
+      ctx.stroke();
+
+      // Weighted conical brass plumb-bob
+      ctx.fillStyle = bobColor;
+      ctx.beginPath();
+      ctx.moveTo(-4, cordLen - 2);
+      ctx.lineTo(4, cordLen - 2);
+      ctx.lineTo(0, cordLen + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#3e2c14";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      ctx.restore();
+    });
+
     // Sluice gate frame & turning brass wheel
     const gx = baseX - 18;
     const gy = py - 22;
